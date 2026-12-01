@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e3b2c">
+<title>Brydż online</title>
+<style>
+:root{--felt:#0e3b2c;--felt2:#165239;--ink:#f3efe0;--gold:#e6c25a;--red:#c8231f;--mut:#93bba8;color-scheme:dark}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--felt);color:var(--ink);font:15px/1.35 system-ui,sans-serif;min-height:100dvh;padding:env(safe-area-inset-top) 8px calc(env(safe-area-inset-bottom) + 12px)}
+button{font:inherit;color:inherit;background:var(--felt2);border:1px solid #2b7a58;border-radius:8px;padding:7px 11px}
+button:disabled{opacity:.3}
+header{display:flex;gap:6px;align-items:center;padding:8px 0}
+header b{flex:1;font-size:16px}
+.chips{display:flex;gap:6px}
+.chip{flex:1;background:var(--felt2);border-radius:10px;padding:6px 8px;min-height:52px;font-size:13px;border:2px solid transparent}
+.chip.turn{border-color:var(--gold)}
+.chip small{color:var(--mut);display:block}
+.chip.off{opacity:.6}
+.tbl{display:grid;grid-template:44px 44px 44px/1fr 1fr 1fr;gap:4px;margin:10px auto;max-width:300px;height:150px}
+.tbl>div{display:flex;align-items:center;justify-content:center}
+.pc{width:36px;height:46px;border-radius:5px;background:#faf7ee;color:#111;font:700 15px system-ui;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}
+.cd{width:42px;height:58px;margin:2px;border-radius:6px;background:#faf7ee;color:#111;border:0;padding:0;font:700 18px system-ui;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05}
+.cd.sm{width:30px;height:40px;font-size:13px;margin:1px}
+.r{color:var(--red)}
+.cd.ok{outline:2px solid var(--gold)}
+.cd.dim{opacity:.35}
+.hand,.dum{background:#0b2f23;border-radius:10px;padding:6px;margin:6px 0;text-align:center}
+.dum .sl{text-align:left;display:flex;flex-wrap:wrap;align-items:center}
+.dum .sl>i{font-style:normal;width:20px;font-size:18px}
+.bx{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:8px 0}
+.bx button{padding:7px 0;font-weight:600}
+.bx .w{grid-column:span 5;display:flex;gap:4px}.bx .w button{flex:1}
+table{border-collapse:collapse;width:100%;text-align:center;font-size:13px}
+td,th{padding:3px;border-bottom:1px solid #1d6347}
+.msg{text-align:center;color:var(--gold);padding:4px;min-height:26px}
+.ov{position:fixed;inset:0;background:#000b;display:flex;align-items:flex-end;justify-content:center;padding:12px}
+.ov>div{background:var(--felt);border:1px solid #2b7a58;border-radius:14px;padding:14px;max-width:420px;width:100%;max-height:85dvh;overflow:auto}
+input{font:inherit;width:100%;padding:10px;border-radius:8px;border:1px solid #2b7a58;background:#0b2f23;color:var(--ink);margin:8px 0}
+.q{color:var(--mut);font-size:13px;margin:6px 0}
+</style></head><body>
+<div id="app"></div>
+<script>
+const SY={C:'♣',D:'♦',H:'♥',S:'♠',N:'BA'},SE=['N','E','S','W'],ORD='SHDC',RK='AKQJT98765432';
+const red=s=>s==='H'||s==='D',rk=c=>c[0]==='T'?'10':c[0];
+const sortH=h=>[...h].sort((a,b)=>ORD.indexOf(a[1])-ORD.indexOf(b[1])||RK.indexOf(a[0])-RK.indexOf(b[0]));
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rnd=()=>Math.random().toString(36).slice(2,8);
+const q=new URLSearchParams(location.search);let room=q.get('r');
+if(!room){room=rnd();history.replaceState(0,'','?r='+room)}
+let tok=localStorage.bt||(localStorage.bt=rnd()+rnd()+rnd()),name=localStorage.bn||'',S=null,showScore=false,es;
+const app=document.getElementById('app');
+function act(a,v){fetch('/a',{method:'POST',body:JSON.stringify({r:room,t:tok,a,v})})}
+function connect(){
+  es=new EventSource(`/e?r=${room}&t=${tok}&n=${encodeURIComponent(name)}`);
+  es.onmessage=e=>{S=JSON.parse(e.data);render()};
+}
+function askName(){
+  app.innerHTML=`<div class="ov"><div><b>Dołącz do stołu</b><input id="nm" maxlength="20" placeholder="Twoje imię" value="${esc(name)}"><button id="go" style="width:100%">Siadam</button></div></div>`;
+  document.getElementById('go').onclick=()=>{const v=document.getElementById('nm').value.trim();if(!v)return;name=localStorage.bn=v;connect()};
+}
+const cardBtn=(c,ok,dim,sm,tgt)=>`<button class="cd ${sm?'sm':''} ${red(c[1])?'r':''} ${ok?'ok':''} ${dim?'dim':''}" ${ok?`data-a="play" data-v="${c}"`:'disabled'}>${rk(c)}<span>${SY[c[1]]}</span></button>`;
+function handHTML(h,legal,sm){
+  return sortH(h).map(c=>cardBtn(c,legal&&legal.includes(c),legal&&!legal.includes(c),sm)).join('');
+}
+function bidTxt(b){return b==='P'?'pas':b==='X'?'X':b==='XX'?'XX':b[0]+SY[b[1]]}
+function bidCell(b){const s=b.c;return `<span class="${(s[1]==='H'||s[1]==='D')?'r':''}" style="${(s[1]==='H'||s[1]==='D')?'color:#ff6b66':''}">${bidTxt(s)}</span>`}
+function render(){
+  if(!S)return;
+  const me=S.me.seat,view=me||'S',vi=SE.indexOf(view);
+  const rel=s=>['b','l','t','r'][(SE.indexOf(s)-vi+4)%4];
+  const at=p=>SE[(vi+{b:0,l:1,t:2,r:3}[p])%4];
+  let h=`<header><b>Brydż online</b><button data-a="share">Zaproś</button><button data-a="score">Wynik</button></header>`;
+  // chips
+  h+='<div class="chips">'+['l','t','r'].map(p=>{
+    const s=at(p),x=S.seats[s];
+    if(!x)return `<div class="chip"><small>wolne (${s})</small>${S.canSit&&(S.me.q||me)?`<button data-a="sit" data-v="${s}">Usiądź</button>`:''}</div>`;
+    return `<div class="chip ${S.turn===s&&S.phase!=='done'?'turn':''} ${x.on?'':'off'}">${esc(x.name)}${S.dealer===s?' ✦':''}<small>${s}${S.dummy===s&&S.shown?' · dziadek':''}${S.contract&&S.contract.declarer===s?' · rozgrywa':''} · ${x.n} kart${x.on?'':' · offline'}</small>${x.on?'':`<button data-a="kick" data-v="${s}">Wyrzuć</button>`}</div>`}).join('')+'</div>';
+  // status
+  let msg='';
+  if(!S.full)msg='Czekamy na 4 graczy ('+Object.values(S.seats).filter(Boolean).length+'/4). Wyślij link znajomym.';
+  else if(S.phase==='bid')msg=S.turn===me?'Twoja licytacja':'Licytuje: '+esc(S.seats[S.turn].name);
+  else if(S.phase==='play')msg=S.ctl?(S.ctl===me?'Twój ruch':'Grasz za dziadka'):'Gra: '+esc(S.seats[S.turn].name);
+  else if(S.phase==='done')msg='Koniec rozdania';
+  h+=`<div class="msg">${msg}</div>`;
+  // contract/tricks
+  if(S.contract&&S.phase!=='bid'){const K=S.contract;h+=`<div class="q" style="text-align:center">Kontrakt: <b>${K.level}${SY[K.strain]}${['',' X',' XX'][K.dbl]}</b> (${K.declarer}) · lewy NS ${S.tricks.NS} – EW ${S.tricks.EW}</div>`}
+  // trick area
+  if(S.phase==='play'||S.phase==='done'){
+    const cell={};(S.trick||[]).forEach(t=>cell[rel(t.seat)]=t.card);
+    const pc=p=>cell[p]?`<div class="pc ${red(cell[p][1])?'r':''}">${rk(cell[p])}<span>${SY[cell[p][1]]}</span></div>`:'';
+    h+=`<div class="tbl"><div></div><div>${pc('t')}</div><div></div><div>${pc('l')}</div><div></div><div>${pc('r')}</div><div></div><div>${pc('b')}</div><div></div></div>`;
+  }
+  // dummy panel
+  if(S.shown&&S.dummy&&S.dummy!==me&&S.hands&&S.hands[S.dummy]){
+    const d=S.hands[S.dummy],act2=S.ctl===S.dummy;
+    h+=`<div class="dum"><div class="q">Dziadek: ${esc(S.seats[S.dummy].name)} (${S.dummy})</div>`+ORD.split('').map(su=>{
+      const cs=d.filter(c=>c[1]===su);return cs.length?`<div class="sl"><i class="${red(su)?'r':''}" style="${red(su)?'color:#ff6b66':''}">${SY[su]}</i>${sortH(cs).map(c=>cardBtn(c,act2&&S.legal.includes(c),act2&&!S.legal.includes(c),true)).join('')}</div>`:''}).join('')+'</div>';
+  }
+  // bidding
+  if(S.phase==='bid'&&S.full){
+    const rows=[],pad=SE.indexOf(S.dealer);let r=Array(pad).fill('');
+    S.bids.forEach(b=>{r.push(bidCell(b));if(r.length===4){rows.push(r);r=[]}});if(r.length)rows.push(r);
+    h+=`<table><tr>${SE.map(s=>`<th>${S.seats[s]?esc(S.seats[s].name):s}</th>`).join('')}</tr>${rows.map(r=>`<tr>${[0,1,2,3].map(i=>`<td>${r[i]||''}</td>`).join('')}</tr>`).join('')}</table>`;
+    if(S.legalBids){
+      h+='<div class="bx">';
+      for(let l=1;l<=7;l++)for(const su of 'CDHSN'){const k=l+su;h+=`<button class="${red(su)?'r':''}" style="${red(su)?'color:#ff8a85':''}" ${S.legalBids.includes(k)?`data-a="bid" data-v="${k}"`:'disabled'}>${l}${SY[su]}</button>`}
+      h+=`<div class="w"><button data-a="bid" data-v="P">Pas</button><button ${S.legalBids.includes('X')?'data-a="bid" data-v="X"':'disabled'}>Kontra</button><button ${S.legalBids.includes('XX')?'data-a="bid" data-v="XX"':'disabled'}>Rekontra</button></div></div>`;
+    }
+  }
+  // result
+  if(S.phase==='done'){
+    h+=`<div class="dum"><div>${esc(S.result||'')}</div>${me?`<button data-a="next" style="margin-top:8px">${S.rub.done?'Nowy rober':'Następne rozdanie'}</button>`:''}</div>`;
+  }
+  // my hand
+  if(me&&S.hands&&S.hands[me]){
+    h+=`<div class="hand"><div class="q">${esc(S.me.name)} (${me})${S.dummy===me&&S.shown?' · jesteś dziadkiem – gra rozgrywający':''}</div>${handHTML(S.hands[me],S.ctl===me?S.legal:null)}</div>`;
+  }
+  // footer
+  if(S.me.q)h+=`<div class="q">Jesteś w kolejce (miejsce ${S.me.q}). Gdy ktoś wstanie, zajmiesz jego miejsce.</div>`;
+  if(S.queue.length)h+=`<div class="q">Oczekują: ${S.queue.map(esc).join(', ')}</div>`;
+  if(me)h+=`<button data-a="leave" style="margin-top:6px">Wstań od stołu</button>`;
+  // score modal
+  if(showScore){
+    const U=S.rub;
+    h+=`<div class="ov" data-a="score"><div><b>Rober</b><table><tr><th></th><th>${esc(S.sn.NS)}</th><th>${esc(S.sn.EW)}</th></tr>
+    <tr><td>Wygrane gemy</td><td>${U.games.NS}</td><td>${U.games.EW}</td></tr>
+    <tr><td>Pod kreską</td><td>${U.below.NS}</td><td>${U.below.EW}</td></tr>
+    <tr><td>Nad kreską</td><td>${U.above.NS}</td><td>${U.above.EW}</td></tr>
+    <tr><td><b>Razem</b></td><td><b>${U.sum.NS}</b></td><td><b>${U.sum.EW}</b></td></tr></table>
+    ${U.done?`<p>Rober wygrali: <b>${esc(S.sn[U.done.winner])}</b></p>`:''}
+    <div class="q">${S.log.map(esc).join('<br>')}</div><button style="width:100%;margin-top:8px">Zamknij</button></div></div>`;
+  }
+  const keep=window.scrollY;app.innerHTML=h;window.scrollTo(0,keep);
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,v=b.dataset.v;
+  if(a==='score'){showScore=!showScore;render();return}
+  if(a==='share'){const u=location.href;if(navigator.share)navigator.share({title:'Brydż – stół',text:'Dołącz do mojego stołu brydżowego',url:u}).catch(()=>{});else if(navigator.clipboard)navigator.clipboard.writeText(u).then(()=>alert('Link skopiowany'));else prompt('Skopiuj link',u);return}
+  act(a,v);
+});
+name?connect():askName();
+</script></body></html>
